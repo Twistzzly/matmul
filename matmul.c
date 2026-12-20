@@ -449,7 +449,7 @@ int main(int argc, char *argv[])
 		if (walls[it] < wmin) wmin = walls[it];
 	cmed = median_of(cpus, reps);
 	rate = 2.0 * (double)n * (double)n * (double)n / wmed / 1e9;
-	eff_threads = mat_mul_arm64_threads(algo, nthreads);
+	eff_threads = mat_mul_arm64_threads(algo, n, nthreads);
 
 	fprintf(stderr, "CPU time: %g\n", cmed);
 	fprintf(stderr, "Central cell: %g\n", central);

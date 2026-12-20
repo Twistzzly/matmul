@@ -17,12 +17,13 @@
 #define MAT_MUL_ALGO_V2_BLOCKED 9
 #define MAT_MUL_ALGO_V3_NEON 10
 #define MAT_MUL_ALGO_V4_TUNED 11
-#define MAT_MUL_ARM64_LAST MAT_MUL_ALGO_V4_TUNED
+#define MAT_MUL_ALGO_V5_MT 12
+#define MAT_MUL_ARM64_LAST MAT_MUL_ALGO_V5_MT
 
 float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthreads);
 int mat_mul_arm64_valid(int algo);
 int mat_mul_arm64_is_quantized(int algo);
-int mat_mul_arm64_threads(int algo, int nthreads);
+int mat_mul_arm64_threads(int algo, int n, int nthreads);
 int mat_mul_arm64_default_threads(void);
 void mat_mul_arm64_usage(FILE *fp);
 

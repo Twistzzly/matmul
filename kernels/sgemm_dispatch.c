@@ -12,6 +12,8 @@ float **mat_mul_v1_ikj(int n_a_rows, int n_a_cols, const float *a, int n_b_cols,
 float **mat_mul_v2_blocked(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
 float **mat_mul_v3_neon(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
 float **mat_mul_v4_tuned(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
+float **mat_mul_v5_mt(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b, int nthreads);
+int mat_mul_v5_effective_threads(int n, int nthreads);
 
 /* Default worker count: number of performance cores on Apple Silicon. */
 int mat_mul_arm64_default_threads(void)
@@ -39,15 +41,15 @@ int mat_mul_arm64_is_quantized(int algo)
 	return 0;
 }
 
-int mat_mul_arm64_threads(int algo, int nthreads)
+int mat_mul_arm64_threads(int algo, int n, int nthreads)
 {
-	(void)algo;
+	if (algo == MAT_MUL_ALGO_V5_MT)
+		return mat_mul_v5_effective_threads(n, nthreads);
 	return nthreads > 0 ? nthreads : 1;
 }
 
 float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthreads)
 {
-	(void)nthreads;
 	switch (algo) {
 	case MAT_MUL_ALGO_V1_IKJ:
 		return mat_mul_v1_ikj(n, n, a, n, b);
@@ -57,6 +59,8 @@ float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthre
 		return mat_mul_v3_neon(n, n, a, n, b);
 	case MAT_MUL_ALGO_V4_TUNED:
 		return mat_mul_v4_tuned(n, n, a, n, b);
+	case MAT_MUL_ALGO_V5_MT:
+		return mat_mul_v5_mt(n, n, a, n, b, nthreads);
 	default:
 		return NULL;
 	}
@@ -68,4 +72,5 @@ void mat_mul_arm64_usage(FILE *fp)
 	fprintf(fp, "            9: V2 V1 + cache blocking MC/KC/NC (single thread)\n");
 	fprintf(fp, "           10: V3 V2 + packing + NEON 8x8 register-blocked micro-kernel\n");
 	fprintf(fp, "           11: V4 tuned NEON 8x12 micro-kernel, k-unroll x4, prefetch (1 thread)\n");
+	fprintf(fp, "           12: V5 V4 multi-threaded on P-cores (pthreads, -t threads, 0 = auto)\n");
 }

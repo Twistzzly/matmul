@@ -12,7 +12,7 @@
  * the materials repository (k-unroll x4: +12%; prefetch: no measurable gain).
  *
  * The same kernel is exported as sgemm_v4_rows() (row range [m0, m1)) so that
- * V5 can run it on several cores without duplicating the micro-kernel.
+ * V5 can run it on several P-cores without duplicating the micro-kernel.
  */
 #include <stdlib.h>
 #include <arm_neon.h>
@@ -165,8 +165,8 @@ static void micro_8x12_edge(int kc, const float *restrict ap, const float *restr
 
 /*
  * Compute C[m0:m1, :] += A[m0:m1, :] * B. Used directly by V4 (m0=0, m1=M)
- * and by V5, which calls it concurrently on disjoint row ranges after packing
- * B once. Returns 0 on success.
+ * and by V5, which calls it concurrently on disjoint row ranges (each worker
+ * packs the B panels it streams). Returns 0 on success.
  */
 int sgemm_v4_rows(int m0, int m1, int N, int K,
 		  const float *restrict A, const float *restrict B, float *restrict C)
