@@ -18,7 +18,8 @@
 #define MAT_MUL_ALGO_V3_NEON 10
 #define MAT_MUL_ALGO_V4_TUNED 11
 #define MAT_MUL_ALGO_V5_MT 12
-#define MAT_MUL_ARM64_LAST MAT_MUL_ALGO_V5_MT
+#define MAT_MUL_ALGO_V6_INT8 13
+#define MAT_MUL_ARM64_LAST MAT_MUL_ALGO_V6_INT8
 
 float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthreads);
 int mat_mul_arm64_valid(int algo);
