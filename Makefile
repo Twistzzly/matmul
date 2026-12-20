@@ -30,7 +30,7 @@ KERNEL_OBJS=$(KERNEL_SRCS:.c=.o)
 
 .SUFFIXES:.c .cpp .o
 .DEFAULT_GOAL:=all
-.PHONY:all clean test
+.PHONY:all clean test calibrate
 
 .c.o:
 		$(CC) -c $(CFLAGS) $(CPPFLAGS) -I. $(INCLUDES) $< -o $@
@@ -43,11 +43,11 @@ KERNEL_OBJS=$(KERNEL_SRCS:.c=.o)
 $(KERNEL_OBJS): %.o: %.c
 		$(CC) -c $(KERNEL_CFLAGS) $(CPPFLAGS) $< -o $@
 
-$(KERNEL_OBJS) matmul.o tests/test_correctness.o: kernels/sgemm_arm64.h
+$(KERNEL_OBJS) matmul.o tests/test_correctness.o: kernels/sgemm_arm64.h kernels/sgemm_v4_tuned.h kernels/sgemm_int8.h
 
 all:$(PROG)
 
-matmul:matmul.o $(KERNEL_OBJS)
+$(PROG):matmul.o $(KERNEL_OBJS)
 		$(CC) $^ -o $@ $(LIBS)
 
 matmul-boost:matmul-boost.o
@@ -59,8 +59,17 @@ matmul-eigen:matmul-eigen.o
 tests/test_correctness:tests/test_correctness.o $(KERNEL_OBJS)
 		$(CC) $^ -o $@ $(LIBS)
 
+tools/calibrate.o: tools/calibrate.c
+		$(CC) -c $(KERNEL_CFLAGS) $< -o $@
+
+tools/calibrate: tools/calibrate.o
+		$(CC) $< -o $@
+
 test:tests/test_correctness
 		./tests/test_correctness
 
+calibrate: tools/calibrate
+		./tools/calibrate 5
+
 clean:
-		rm -fr gmon.out *.o a.out $(PROG) *~ *.a *.dSYM session* kernels/*.o tests/*.o tests/test_correctness
+		rm -fr gmon.out *.o a.out $(PROG) matmul_accel matmul_o3 *~ *.a *.dSYM session* kernels/*.o tests/*.o tests/test_correctness tools/*.o tools/calibrate

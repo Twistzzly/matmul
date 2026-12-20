@@ -9,3 +9,4 @@ tests/test_correctness
 tools/calibrate
 # local benchmark output
 results/
+bin/
