@@ -1,13 +1,20 @@
 CC=			gcc
 CFLAGS=		-g -Wall -Wc++-compat -O2
 CXXFLAGS=	-g -Wall -O2 -DNDEBUG -DBOOST_UBLAS_NDEBUG
+KERNEL_CFLAGS=	-g -Wall -Wextra -O3 -mcpu=native
 PROG=		matmul
 #CBLAS=		$(HOME)/OpenBLAS
+#CBLAS=		accelerate
 
 ifdef CBLAS
+ifeq ($(CBLAS),accelerate)
+	CPPFLAGS=-DHAVE_CBLAS -DHAVE_ACCELERATE -DACCELERATE_NEW_LAPACK
+	LIBS=-framework Accelerate
+else
 	CPPFLAGS=-DHAVE_CBLAS
 	INCLUDES=-I$(CBLAS)/include
 	LIBS=-L$(CBLAS)/lib -lopenblas
+endif
 endif
 
 ifdef BOOST
@@ -18,8 +25,12 @@ ifdef EIGEN3
 	INCLUDES+=-I$(EIGEN3)
 endif
 
+KERNEL_SRCS=$(wildcard kernels/*.c)
+KERNEL_OBJS=$(KERNEL_SRCS:.c=.o)
+
 .SUFFIXES:.c .cpp .o
-.PHONY:all
+.DEFAULT_GOAL:=all
+.PHONY:all clean test
 
 .c.o:
 		$(CC) -c $(CFLAGS) $(CPPFLAGS) $(INCLUDES) $< -o $@
@@ -27,10 +38,15 @@ endif
 .cpp.o:
 		$(CXX) -c $(CXXFLAGS) $(CPPFLAGS) $(INCLUDES) $< -o $@
 
+# ARM64 kernels are compiled with their own flags (-O3 -mcpu=native) so that the
+# upstream algorithms keep the upstream -O2 build and stay a fair baseline.
+$(KERNEL_OBJS): %.o: %.c
+		$(CC) -c $(KERNEL_CFLAGS) $(CPPFLAGS) $< -o $@
+
 all:$(PROG)
 
-matmul:matmul.o
-		$(CC) $< -o $@ $(LIBS)
+matmul:matmul.o $(KERNEL_OBJS)
+		$(CC) $^ -o $@ $(LIBS)
 
 matmul-boost:matmul-boost.o
 		$(CXX) $< -o $@ $(LIBS)
@@ -38,5 +54,11 @@ matmul-boost:matmul-boost.o
 matmul-eigen:matmul-eigen.o
 		$(CXX) $< -o $@ $(LIBS)
 
+tests/test_correctness:tests/test_correctness.o $(KERNEL_OBJS)
+		$(CC) $^ -o $@ $(LIBS)
+
+test:tests/test_correctness
+		./tests/test_correctness
+
 clean:
-		rm -fr gmon.out *.o a.out $(PROG) *~ *.a *.dSYM session*
+		rm -fr gmon.out *.o a.out $(PROG) *~ *.a *.dSYM session* kernels/*.o tests/*.o tests/test_correctness

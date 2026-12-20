@@ -223,7 +223,11 @@ float **mat_mul4(int n_a_rows, int n_a_cols, float *const *a, int n_b_cols, floa
 }
 
 #ifdef HAVE_CBLAS
+#ifdef HAVE_ACCELERATE
+#include <Accelerate/Accelerate.h>
+#else
 #include <cblas.h>
+#endif
 
 float **mat_mul5(int n_a_rows, int n_a_cols, float *const *a, int n_b_cols, float *const *b)
 {
@@ -253,16 +257,120 @@ float **mat_mul6(int n_a_rows, int n_a_cols, float *const *a, int n_b_cols, floa
 
 #include <unistd.h>
 #include <time.h>
+#include <math.h>
+#include "kernels/sgemm_arm64.h"
+
+/* Wall-clock time; clock() would count CPU time summed over all threads. */
+static double wall_time(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+static int cmp_double(const void *pa, const void *pb)
+{
+	double x = *(const double *)pa, y = *(const double *)pb;
+	return (x > y) - (x < y);
+}
+
+static double median_of(const double *v, int n)
+{
+	double *tmp = (double *)malloc(sizeof(double) * (size_t)n);
+	double r;
+	memcpy(tmp, v, sizeof(double) * (size_t)n);
+	qsort(tmp, (size_t)n, sizeof(double), cmp_double);
+	r = (n & 1) ? tmp[n / 2] : 0.5 * (tmp[n / 2 - 1] + tmp[n / 2]);
+	free(tmp);
+	return r;
+}
+
+static double mean_of(const double *v, int n)
+{
+	double s = 0.0;
+	int i;
+	for (i = 0; i < n; ++i) s += v[i];
+	return s / n;
+}
+
+static double stdev_of(const double *v, int n, double mean)
+{
+	double s = 0.0;
+	int i;
+	if (n < 2) return 0.0;
+	for (i = 0; i < n; ++i) {
+		double d = v[i] - mean;
+		s += d * d;
+	}
+	return sqrt(s / (n - 1));
+}
+
+static int algo_known(int algo)
+{
+	if (algo == 0 || algo == 1 || algo == 3 || algo == 4) return 1;
+#ifdef __SSE__
+	if (algo == 2 || algo == 7) return 1;
+#endif
+#ifdef HAVE_CBLAS
+	if (algo == 5 || algo == 6) return 1;
+#endif
+	return mat_mul_arm64_valid(algo);
+}
+
+static float **run_algo(int algo, int n, float **a, float **b, int nthreads)
+{
+	if (algo == 0) return mat_mul0(n, n, a, n, b);
+	if (algo == 1) return mat_mul1(n, n, a, n, b);
+#ifdef __SSE__
+	if (algo == 2) return mat_mul2(n, n, a, n, b);
+	if (algo == 7) return mat_mul7(n, n, a, n, b);
+#endif
+	if (algo == 3) return mat_mul3(n, n, a, n, b);
+	if (algo == 4) return mat_mul4(n, n, a, n, b);
+#ifdef HAVE_CBLAS
+	if (algo == 5) return mat_mul5(n, n, a, n, b);
+	if (algo == 6) return mat_mul6(n, n, a, n, b);
+#endif
+	if (algo >= MAT_MUL_ARM64_FIRST) return mat_mul_arm64(algo, n, a[0], b[0], nthreads);
+	return 0;
+}
+
+/* Relative Frobenius-norm difference between got and the naive float result. */
+static int check_result(const float *got, const float *ref, long len, double tol_rel)
+{
+	double num = 0.0, den = 0.0, maxabs = 0.0, rel;
+	long i, bad = 0;
+	for (i = 0; i < len; ++i) {
+		double d = (double)got[i] - (double)ref[i];
+		if (d != d) { ++bad; continue; }
+		num += d * d;
+		den += (double)ref[i] * (double)ref[i];
+		if (fabs(d) > maxabs) maxabs = fabs(d);
+	}
+	rel = sqrt(num / (den > 0.0 ? den : 1.0));
+	if (bad == 0 && rel <= tol_rel) {
+		fprintf(stderr, "Check: rel_fro=%.3e max_abs=%.3e PASS\n", rel, maxabs);
+		return 1;
+	}
+	fprintf(stderr, "Check: rel_fro=%.3e max_abs=%.3e bad=%ld FAIL (tol=%g)\n", rel, maxabs, bad, tol_rel);
+	return 0;
+}
 
 int main(int argc, char *argv[])
 {
-	int c, n = 1000, algo = 2;
-	clock_t t;
+	int c, n = 1000, algo = 2, reps = 1, warmup = 0, nthreads = 0, check = 0;
+	int it, eff_threads;
+	double central = 0.0;
 	float **a, **b, **m = 0;
+	double *walls, *cpus, wmed, wmean, wstd, wmin, cmed, rate;
 
-	while ((c = getopt(argc, argv, "n:a:h")) >= 0) {
+	while ((c = getopt(argc, argv, "n:a:r:w:t:ch")) >= 0) {
 		if (c == 'n') n = atoi(optarg);
 		else if (c == 'a') algo = atoi(optarg);
+		else if (c == 'r') reps = atoi(optarg);
+		else if (c == 'w') warmup = atoi(optarg);
+		else if (c == 't') nthreads = atoi(optarg);
+		else if (c == 'c') check = 1;
 		else if (c == 'h') {
 			fprintf(stderr, "Usage: mat-eval [options]\n");
 			fprintf(stderr, "Options:\n");
@@ -280,44 +388,77 @@ int main(int argc, char *argv[])
 			fprintf(stderr, "            5: with sdot() from an external CBLAS library\n");
 			fprintf(stderr, "            6: with sgemm() from an external CBLAS library\n");
 #endif
+			mat_mul_arm64_usage(stderr);
+			fprintf(stderr, "  -r INT    timed repetitions [%d]\n", reps);
+			fprintf(stderr, "  -w INT    warm-up iterations before timing [%d]\n", warmup);
+			fprintf(stderr, "  -t INT    threads for multi-threaded kernels [0 = auto: P-cores]\n");
+			fprintf(stderr, "  -c        check the result against the naive implementation\n");
 			fprintf(stderr, "  -h        this help message\n");
 			return 1;
-		}
+		} else return 1;
+	}
+	if (n <= 0 || reps <= 0 || warmup < 0 || nthreads < 0) {
+		fprintf(stderr, "ERROR: invalid arguments\n");
+		return 1;
+	}
+	if (!algo_known(algo)) {
+		fprintf(stderr, "ERROR: unknown algorithm %d\n", algo);
+		return 1;
 	}
 
 	a = mat_gen_random(n, n);
 	b = mat_gen_random(n, n);
+	walls = (double *)malloc(sizeof(double) * (size_t)reps);
+	cpus = (double *)malloc(sizeof(double) * (size_t)reps);
 
-	t = clock();
-	if (algo == 0) {
-		m = mat_mul0(n, n, a, n, b);
-	} else if (algo == 1) {
-		m = mat_mul1(n, n, a, n, b);
-#ifdef __SSE__
-	} else if (algo == 2) {
-		m = mat_mul2(n, n, a, n, b);
-	} else if (algo == 7) {
-		m = mat_mul7(n, n, a, n, b);
-#endif
-	} else if (algo == 3) {
-		m = mat_mul3(n, n, a, n, b);
-	} else if (algo == 4) {
-		m = mat_mul4(n, n, a, n, b);
-#ifdef HAVE_CBLAS
-	} else if (algo == 5) {
-		m = mat_mul5(n, n, a, n, b);
-	} else if (algo == 6) {
-		m = mat_mul6(n, n, a, n, b);
-#endif
-	} else {
-		fprintf(stderr, "ERROR: unknown algorithm %d\n", algo);
-		return 1;
+	for (it = 0; it < warmup + reps; ++it) {
+		double w0, w1;
+		clock_t c0, c1;
+		w0 = wall_time();
+		c0 = clock();
+		m = run_algo(algo, n, a, b, nthreads);
+		c1 = clock();
+		w1 = wall_time();
+		if (!m) {
+			fprintf(stderr, "ERROR: algorithm %d failed\n", algo);
+			return 1;
+		}
+		if (it >= warmup) {
+			walls[it - warmup] = w1 - w0;
+			cpus[it - warmup] = (double)(c1 - c0) / CLOCKS_PER_SEC;
+		}
+		central = m[n / 2][n / 2];
+		if (check && it == warmup + reps - 1) {
+			float **ref = mat_mul0(n, n, a, n, b);
+			double tol = mat_mul_arm64_is_quantized(algo) ? 1e-2 : 1e-4;
+			int ok = check_result(m[0], ref[0], (long)n * n, tol);
+			mat_destroy(ref);
+			if (!ok) {
+				mat_destroy(m);
+				return 2;
+			}
+		}
+		mat_destroy(m);
 	}
-	fprintf(stderr, "CPU time: %g\n", (double)(clock() - t) / CLOCKS_PER_SEC);
-	fprintf(stderr, "Central cell: %g\n", m[n/2][n/2]);
 
-	if (m) mat_destroy(m);
-	mat_destroy(b); mat_destroy(a);
+	wmed = median_of(walls, reps);
+	wmean = mean_of(walls, reps);
+	wstd = stdev_of(walls, reps, wmean);
+	wmin = walls[0];
+	for (it = 1; it < reps; ++it)
+		if (walls[it] < wmin) wmin = walls[it];
+	cmed = median_of(cpus, reps);
+	rate = 2.0 * (double)n * (double)n * (double)n / wmed / 1e9;
+	eff_threads = mat_mul_arm64_threads(algo, nthreads);
+
+	fprintf(stderr, "CPU time: %g\n", cmed);
+	fprintf(stderr, "Central cell: %g\n", central);
+	fprintf(stderr, "RESULT algo=%d n=%d threads=%d warmup=%d runs=%d wall_median_s=%.9g wall_mean_s=%.9g wall_std_s=%.9g wall_min_s=%.9g cpu_median_s=%.9g rate_g_median=%.6g central=%.9g\n",
+		algo, n, eff_threads, warmup, reps, wmed, wmean, wstd, wmin, cmed, rate, central);
+
+	free(walls);
+	free(cpus);
+	mat_destroy(b);
+	mat_destroy(a);
 	return 0;
 }
-
