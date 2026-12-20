@@ -33,7 +33,7 @@ KERNEL_OBJS=$(KERNEL_SRCS:.c=.o)
 .PHONY:all clean test
 
 .c.o:
-		$(CC) -c $(CFLAGS) $(CPPFLAGS) $(INCLUDES) $< -o $@
+		$(CC) -c $(CFLAGS) $(CPPFLAGS) -I. $(INCLUDES) $< -o $@
 
 .cpp.o:
 		$(CXX) -c $(CXXFLAGS) $(CPPFLAGS) $(INCLUDES) $< -o $@

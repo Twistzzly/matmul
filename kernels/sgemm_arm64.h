@@ -13,6 +13,8 @@
  * n x n buffers behind upstream's float** matrices (a[0], b[0]).
  */
 #define MAT_MUL_ARM64_FIRST 8
+#define MAT_MUL_ALGO_V1_IKJ 8
+#define MAT_MUL_ARM64_LAST MAT_MUL_ALGO_V1_IKJ
 
 float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthreads);
 int mat_mul_arm64_valid(int algo);

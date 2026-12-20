@@ -8,6 +8,8 @@
 #include <sys/sysctl.h>
 #endif
 
+float **mat_mul_v1_ikj(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
+
 /* Default worker count: number of performance cores on Apple Silicon. */
 int mat_mul_arm64_default_threads(void)
 {
@@ -25,8 +27,7 @@ int mat_mul_arm64_default_threads(void)
 
 int mat_mul_arm64_valid(int algo)
 {
-	(void)algo;
-	return 0;
+	return algo >= MAT_MUL_ARM64_FIRST && algo <= MAT_MUL_ARM64_LAST;
 }
 
 int mat_mul_arm64_is_quantized(int algo)
@@ -43,11 +44,16 @@ int mat_mul_arm64_threads(int algo, int nthreads)
 
 float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthreads)
 {
-	(void)algo; (void)n; (void)a; (void)b; (void)nthreads;
-	return NULL;
+	(void)nthreads;
+	switch (algo) {
+	case MAT_MUL_ALGO_V1_IKJ:
+		return mat_mul_v1_ikj(n, n, a, n, b);
+	default:
+		return NULL;
+	}
 }
 
 void mat_mul_arm64_usage(FILE *fp)
 {
-	(void)fp;
+	fprintf(fp, "            8: V1 loop interchange i-k-j (single thread)\n");
 }
