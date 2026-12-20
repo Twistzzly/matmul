@@ -50,10 +50,9 @@ static inline int32_t pack4(int8x8_t n8)
 	return vget_lane_s32(vreinterpret_s32_s8(n8), 0);
 }
 
-void i8_quant_pack_a(int M, int K, const float *restrict A, float inv_scale, int kg_total, int8_t *restrict Ap)
+void i8_quant_pack_a_range(int M, int K, const float *restrict A, float inv_scale, int kg_total, int8_t *restrict Ap, int p0, int p1)
 {
-	const int npan = (M + I8_MR - 1) / I8_MR;
-	for (int ip = 0; ip < npan; ++ip) {
+	for (int ip = p0; ip < p1; ++ip) {
 		int8_t *panel = Ap + (size_t)ip * (size_t)kg_total * I8_KG_BYTES;
 		for (int kg = 0; kg < kg_total; ++kg) {
 			int8_t *dst = panel + (size_t)kg * I8_KG_BYTES;
@@ -80,10 +79,14 @@ void i8_quant_pack_a(int M, int K, const float *restrict A, float inv_scale, int
 	}
 }
 
-void i8_quant_pack_b(int N, int K, const float *restrict B, float inv_scale, int kg_total, int8_t *restrict Bp)
+void i8_quant_pack_a(int M, int K, const float *restrict A, float inv_scale, int kg_total, int8_t *restrict Ap)
 {
-	const int npan = (N + I8_NR - 1) / I8_NR;
-	for (int jp = 0; jp < npan; ++jp) {
+	i8_quant_pack_a_range(M, K, A, inv_scale, kg_total, Ap, 0, (M + I8_MR - 1) / I8_MR);
+}
+
+void i8_quant_pack_b_range(int N, int K, const float *restrict B, float inv_scale, int kg_total, int8_t *restrict Bp, int p0, int p1)
+{
+	for (int jp = p0; jp < p1; ++jp) {
 		int8_t *panel = Bp + (size_t)jp * (size_t)kg_total * I8_KG_BYTES;
 		for (int kg = 0; kg < kg_total; ++kg) {
 			int8_t *dst = panel + (size_t)kg * I8_KG_BYTES;
@@ -101,6 +104,11 @@ void i8_quant_pack_b(int N, int K, const float *restrict B, float inv_scale, int
 			}
 		}
 	}
+}
+
+void i8_quant_pack_b(int N, int K, const float *restrict B, float inv_scale, int kg_total, int8_t *restrict Bp)
+{
+	i8_quant_pack_b_range(N, K, B, inv_scale, kg_total, Bp, 0, (N + I8_NR - 1) / I8_NR);
 }
 
 /* Transpose 4 column vectors (each 4 rows) into 4 row vectors and store them. */

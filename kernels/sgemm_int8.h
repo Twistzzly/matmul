@@ -23,6 +23,9 @@
 float i8_amax_abs(const float *x, long n);
 void i8_quant_pack_a(int M, int K, const float *A, float inv_scale, int kg_total, int8_t *Ap);
 void i8_quant_pack_b(int N, int K, const float *B, float inv_scale, int kg_total, int8_t *Bp);
+/* Pack only panels [p0, p1); used by V7 to split packing across threads. */
+void i8_quant_pack_a_range(int M, int K, const float *A, float inv_scale, int kg_total, int8_t *Ap, int p0, int p1);
+void i8_quant_pack_b_range(int N, int K, const float *B, float inv_scale, int kg_total, int8_t *Bp, int p0, int p1);
 void i8_micro_compute(int kg_total, const int8_t *ap, const int8_t *bp, float scale, float tile[8][8]);
 void i8_store_tile(int mr, int nr, const float tile[8][8], float *c, int ldc);
 
