@@ -43,6 +43,8 @@ KERNEL_OBJS=$(KERNEL_SRCS:.c=.o)
 $(KERNEL_OBJS): %.o: %.c
 		$(CC) -c $(KERNEL_CFLAGS) $(CPPFLAGS) $< -o $@
 
+$(KERNEL_OBJS) matmul.o tests/test_correctness.o: kernels/sgemm_arm64.h
+
 all:$(PROG)
 
 matmul:matmul.o $(KERNEL_OBJS)

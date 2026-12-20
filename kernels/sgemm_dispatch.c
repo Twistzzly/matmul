@@ -10,6 +10,7 @@
 
 float **mat_mul_v1_ikj(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
 float **mat_mul_v2_blocked(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
+float **mat_mul_v3_neon(int n_a_rows, int n_a_cols, const float *a, int n_b_cols, const float *b);
 
 /* Default worker count: number of performance cores on Apple Silicon. */
 int mat_mul_arm64_default_threads(void)
@@ -51,6 +52,8 @@ float **mat_mul_arm64(int algo, int n, const float *a, const float *b, int nthre
 		return mat_mul_v1_ikj(n, n, a, n, b);
 	case MAT_MUL_ALGO_V2_BLOCKED:
 		return mat_mul_v2_blocked(n, n, a, n, b);
+	case MAT_MUL_ALGO_V3_NEON:
+		return mat_mul_v3_neon(n, n, a, n, b);
 	default:
 		return NULL;
 	}
@@ -60,4 +63,5 @@ void mat_mul_arm64_usage(FILE *fp)
 {
 	fprintf(fp, "            8: V1 loop interchange i-k-j (single thread)\n");
 	fprintf(fp, "            9: V2 V1 + cache blocking MC/KC/NC (single thread)\n");
+	fprintf(fp, "           10: V3 V2 + packing + NEON 8x8 register-blocked micro-kernel\n");
 }
